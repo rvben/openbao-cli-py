@@ -48,9 +48,15 @@ def check_dist(version: str, dist_dir: str = DIST_DIR) -> list[str]:
     """
     expected = expected_wheel_names(version)
     try:
-        actual = set(os.listdir(dist_dir))
+        entries = os.listdir(dist_dir)
     except FileNotFoundError:
-        actual = set()
+        entries = []
+
+    # Model what the upload actually sends. The publish recipes pass `dist/*`,
+    # and a shell glob does not match names beginning with a dot, so a dotfile
+    # in dist/ never reaches twine. `uv build` writes a `dist/.gitignore`, so
+    # counting dotfiles here would reject every legitimate `make wheels` result.
+    actual = {name for name in entries if not name.startswith(".")}
 
     missing = sorted(expected - actual)
     unexpected = sorted(actual - expected)
