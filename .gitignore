@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.coverage
+.pytest_cache/
+.ruff_cache/
+
+# Build output: the vendored upstream binary is never committed.
+openbao_cli/bin/
+
+# Local planning notes, not published with the public package.
+.claude/specs/
+.claude/plans/
+.claude/settings.local.json
+.superpowers/

@@ -1,0 +1,58 @@
+[build-system]
+# 70.1 vendors bdist_wheel into setuptools; 77 accepts a PEP 639 license string.
+requires = ["setuptools>=77.0.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openbao-cli"
+description = "Python wrapper for the OpenBao CLI - install bao with pip, no package manager required"
+authors = [
+    {name = "Ruben J. Jongejan", email = "ruben.jongejan@gmail.com"}
+]
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: System :: Systems Administration",
+]
+dependencies = []
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/rvben/openbao-cli-py"
+Upstream = "https://github.com/openbao/openbao"
+
+[project.scripts]
+bao = "openbao_cli.cli:entry_point"
+openbao = "openbao_cli.cli:entry_point"
+
+# packages is explicit, never find_packages(): build_support must not ship.
+# include-package-data is off so the vendored binary is included solely by the
+# package-data glob below, independent of MANIFEST.in and .gitignore.
+[tool.setuptools]
+packages = ["openbao_cli"]
+include-package-data = false
+package-data = {"openbao_cli" = ["bin/*"]}
+
+[tool.setuptools.dynamic]
+version = {attr = "openbao_cli.version.__version__"}
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.8.0",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py310"
