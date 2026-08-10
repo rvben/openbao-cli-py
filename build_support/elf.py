@@ -10,15 +10,40 @@ import re
 import struct
 
 PT_INTERP = 3
-_GLIBC_RE = re.compile(rb"GLIBC_(\d+)\.(\d+)")
+
+_ELF64_EHDR_SIZE = 64
+# sizeof(Elf64_Phdr): the fixed size of one ELF64 program header entry. A
+# declared entry size smaller than this cannot hold a real program header.
+_ELF64_PHDR_SIZE = 56
+
+# Captures the full dot-separated version, not just the first two components:
+# GLIBC_2.2.5 is a real symbol version, and truncating it to (2, 2) instead of
+# (2, 2, 5) would be absent data quietly becoming a different, wrong value.
+_GLIBC_RE = re.compile(rb"GLIBC_(\d+(?:\.\d+)+)")
 
 
 class GlibcError(Exception):
     """Raised when a binary needs a newer glibc than the wheel tag allows."""
 
 
+def _read_file(path: str) -> bytes:
+    """Read a binary's full contents, failing closed on any read error."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError as exc:
+        raise GlibcError(f"cannot read {path}: {exc}") from exc
+
+
 def _read_program_header_types(data: bytes) -> list[int]:
-    if len(data) < 64 or data[:4] != b"\x7fELF":
+    """Parse the ELF64 program header table, raising on any structural defect.
+
+    A short or corrupted file must never be read as "no program headers": that
+    would let a truncated dynamic binary parse as static and skip the glibc
+    check entirely. Every place the table could run past the data we actually
+    have is a hard error, not a truncated result.
+    """
+    if len(data) < _ELF64_EHDR_SIZE or data[:4] != b"\x7fELF":
         raise GlibcError("not an ELF file")
     if data[4] != 2 or data[5] != 1:
         raise GlibcError("only 64-bit little-endian ELF files are supported")
@@ -27,11 +52,27 @@ def _read_program_header_types(data: bytes) -> list[int]:
     (phentsize,) = struct.unpack_from("<H", data, 54)
     (phnum,) = struct.unpack_from("<H", data, 56)
 
+    if phentsize < _ELF64_PHDR_SIZE:
+        raise GlibcError(
+            f"program header entry size {phentsize} is smaller than the "
+            f"{_ELF64_PHDR_SIZE}-byte ELF64 program header"
+        )
+    if phoff > len(data):
+        raise GlibcError(
+            f"program header offset {phoff} is past the end of the file "
+            f"({len(data)} bytes)"
+        )
+
+    table_end = phoff + phnum * phentsize
+    if table_end > len(data):
+        raise GlibcError(
+            "program header table extends past the end of the file: "
+            f"needs {table_end} bytes, file has {len(data)}"
+        )
+
     types = []
     for index in range(phnum):
         offset = phoff + index * phentsize
-        if offset + 4 > len(data):
-            break
         (segment_type,) = struct.unpack_from("<I", data, offset)
         types.append(segment_type)
     return types
@@ -39,17 +80,19 @@ def _read_program_header_types(data: bytes) -> list[int]:
 
 def is_static(path: str) -> bool:
     """Whether the binary has no dynamic interpreter."""
-    with open(path, "rb") as handle:
-        data = handle.read()
+    data = _read_file(path)
     return PT_INTERP not in _read_program_header_types(data)
 
 
-def max_glibc_version(path: str) -> tuple[int, int] | None:
-    """Highest GLIBC_x.y version referenced by the binary, or None if there is none."""
-    with open(path, "rb") as handle:
-        data = handle.read()
+def max_glibc_version(path: str) -> tuple[int, ...] | None:
+    """Highest GLIBC_x.y[.z...] version referenced by the binary, or None if
+    the binary references none."""
+    data = _read_file(path)
     _read_program_header_types(data)  # validates the ELF header
-    versions = [(int(major), int(minor)) for major, minor in _GLIBC_RE.findall(data)]
+    versions = [
+        tuple(int(part) for part in match.split(b"."))
+        for match in _GLIBC_RE.findall(data)
+    ]
     return max(versions) if versions else None
 
 
@@ -61,8 +104,8 @@ def check_glibc_floor(path: str, maximum: tuple[int, int]) -> None:
     if required is None:
         return
     if required > maximum:
-        required_text = f"{required[0]}.{required[1]}"
-        maximum_text = f"{maximum[0]}.{maximum[1]}"
+        required_text = ".".join(str(part) for part in required)
+        maximum_text = ".".join(str(part) for part in maximum)
         raise GlibcError(
             f"{path} requires glibc {required_text}, but the wheel tag promises "
             f"{maximum_text}. Upstream has likely enabled CGO for this target; "

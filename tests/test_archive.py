@@ -71,3 +71,21 @@ def test_symlink_member_is_rejected(tmp_path):
     dest.mkdir()
     with pytest.raises(archive.ExtractionError, match="unsafe"):
         archive.extract_members(str(path), ["bao"], str(dest))
+
+
+def test_corrupt_tar_archive_is_rejected(tmp_path):
+    path = tmp_path / "release.tar.gz"
+    path.write_bytes(b"not a real gzip or tar stream" * 10)
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(archive.ExtractionError, match="not a valid tar archive"):
+        archive.extract_members(str(path), ["bao"], str(dest))
+
+
+def test_corrupt_zip_archive_is_rejected(tmp_path):
+    path = tmp_path / "release.zip"
+    path.write_bytes(b"not a real zip stream" * 10)
+    dest = tmp_path / "out"
+    dest.mkdir()
+    with pytest.raises(archive.ExtractionError, match="not a valid zip archive"):
+        archive.extract_members(str(path), ["bao"], str(dest))
