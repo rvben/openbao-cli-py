@@ -97,12 +97,27 @@ def max_glibc_version(path: str) -> tuple[int, ...] | None:
 
 
 def check_glibc_floor(path: str, maximum: tuple[int, int]) -> None:
-    """Raise unless the binary runs on a host with the given glibc version."""
+    """Raise unless the binary runs on a host with the given glibc version.
+
+    A statically linked binary needs no glibc at all, so a silent pass is
+    correct there. A dynamically linked binary with no GLIBC_x.y references is
+    a different fact and not one we can read as "no glibc dependency": it is
+    just as likely to be linked against musl, or built with version info
+    stripped, either of which would make the binary unable to run on the glibc
+    hosts a manylinux tag promises. That case must fail, not pass.
+    """
     if is_static(path):
         return
     required = max_glibc_version(path)
     if required is None:
-        return
+        raise GlibcError(
+            f"{path} is dynamically linked but references no GLIBC_x.y "
+            "symbol version. What is established: this binary is not "
+            "static. What is not established: any glibc floor it needs, so "
+            "manylinux compatibility cannot be verified. Likely causes: a "
+            "non-glibc libc (e.g. musl) or a binary with version info "
+            "stripped."
+        )
     if required > maximum:
         required_text = ".".join(str(part) for part in required)
         maximum_text = ".".join(str(part) for part in maximum)

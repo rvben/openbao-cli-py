@@ -144,6 +144,18 @@ def test_well_formed_binary_still_parses_after_the_truncation_guards(tmp_path):
     elf.check_glibc_floor(str(path), (2, 17))
 
 
+def test_dynamic_binary_with_no_glibc_reference_is_rejected(tmp_path):
+    # A dynamic binary with zero GLIBC_ strings is not proof of "no glibc
+    # dependency" - it is the musl-linked (or version-stripped) case this
+    # check exists to catch, and it must fail closed rather than pass through
+    # to an automated manylinux publish.
+    path = tmp_path / "no-glibc-refs.elf"
+    path.write_bytes(_make_elf64([PT_INTERP], extra_bytes=b"no version refs here"))
+    assert elf.max_glibc_version(str(path)) is None
+    with pytest.raises(elf.GlibcError, match="references no GLIBC_"):
+        elf.check_glibc_floor(str(path), (2, 17))
+
+
 def test_missing_binary_is_rejected(tmp_path):
     path = tmp_path / "does-not-exist.elf"
     with pytest.raises(elf.GlibcError, match="cannot read"):
