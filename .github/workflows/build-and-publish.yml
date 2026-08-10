@@ -35,6 +35,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      package_version: ${{ steps.version.outputs.package_version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -91,7 +93,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
-    needs: verify
+    needs: [build, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -106,8 +108,14 @@ jobs:
         with:
           name: wheels
           path: dist/
+      # PACKAGE_VERSION must come from the tag, not from the checked-out
+      # version.py. check-dist derives the expected wheel names from it, and a
+      # .post release builds wheels whose version is not the one in version.py.
+      # Without this the gate would look for the wrong six filenames and fail
+      # the publish after build and verify had already run.
       - name: Publish to PyPI
         env:
           TWINE_USERNAME: __token__
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+          PACKAGE_VERSION: ${{ needs.build.outputs.package_version }}
         run: make publish-prod
