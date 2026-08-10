@@ -66,6 +66,86 @@ def test_build_py_refuses_to_build_without_a_binary(tmp_path, monkeypatch):
         Stub().run()
 
 
+def test_build_py_succeeds_with_all_three_vendored_files(tmp_path, monkeypatch):
+    import setup as setup_module
+
+    bin_dir = tmp_path / "openbao_cli" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "bao").write_bytes(b"\x7fELF")
+    (bin_dir / "LICENSE").write_text("license")
+    (bin_dir / "NOTICE").write_text("notice")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TARGET_SYSTEM", "darwin")
+    monkeypatch.setenv("TARGET_MACHINE", "arm64")
+
+    calls = []
+    monkeypatch.setattr(setup_module.build_py, "run", lambda self: calls.append(True))
+
+    class Stub(setup_module.CustomBuildPy):
+        def __init__(self):
+            self.editable_mode = False
+
+    Stub().run()
+
+    assert calls == [True]
+
+
+@pytest.mark.parametrize("missing_name", ["bao", "LICENSE", "NOTICE"])
+def test_build_py_refuses_to_build_missing_one_vendored_file(
+    tmp_path, monkeypatch, missing_name
+):
+    import setup as setup_module
+
+    bin_dir = tmp_path / "openbao_cli" / "bin"
+    bin_dir.mkdir(parents=True)
+    for name, content in (
+        ("bao", b"\x7fELF"),
+        ("LICENSE", b"license"),
+        ("NOTICE", b"notice"),
+    ):
+        if name != missing_name:
+            (bin_dir / name).write_bytes(content)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TARGET_SYSTEM", "darwin")
+    monkeypatch.setenv("TARGET_MACHINE", "arm64")
+
+    class Stub(setup_module.CustomBuildPy):
+        def __init__(self):
+            self.editable_mode = False
+
+    with pytest.raises(RuntimeError, match=missing_name):
+        Stub().run()
+
+
+def test_build_py_checks_the_target_platforms_binary_name(tmp_path, monkeypatch):
+    """A Windows cross-build must require bao.exe, not the host's bao.
+
+    Without deriving the binary name from TARGET_SYSTEM, a darwin/linux host
+    building for windows would accept a stray "bao" left over from a previous
+    build instead of catching the missing "bao.exe".
+    """
+    import setup as setup_module
+
+    bin_dir = tmp_path / "openbao_cli" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "bao").write_bytes(b"\x7fELF")
+    (bin_dir / "LICENSE").write_text("license")
+    (bin_dir / "NOTICE").write_text("notice")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TARGET_SYSTEM", "windows")
+    monkeypatch.setenv("TARGET_MACHINE", "x86_64")
+
+    class Stub(setup_module.CustomBuildPy):
+        def __init__(self):
+            self.editable_mode = False
+
+    with pytest.raises(RuntimeError, match="bao.exe"):
+        Stub().run()
+
+
 def test_bdist_wheel_marks_the_wheel_as_platform_specific():
     """A wheel built without this is pure by default and installs on any platform.
 

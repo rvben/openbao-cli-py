@@ -15,9 +15,15 @@ version:
 	@echo "OpenBao version:  $(OPENBAO_VERSION)"
 
 # Report the latest stable upstream release. /releases/latest excludes the
-# -betaYYYYMMDD prereleases, which are not valid PEP 440 versions.
+# -betaYYYYMMDD prereleases, which are not valid PEP 440 versions; the assert
+# below is the second line of defense in case that filtering ever slips.
 check-upstream:
-	@latest=$$(python3 -c "import json,urllib.request; print(json.load(urllib.request.urlopen('https://api.github.com/repos/openbao/openbao/releases/latest'))['tag_name'].lstrip('v'))"); \
+	@latest=$$(python3 -c "import json,re,urllib.request; data = json.load(urllib.request.urlopen('https://api.github.com/repos/openbao/openbao/releases/latest', timeout=10)); tag = data['tag_name'].lstrip('v'); assert re.fullmatch(r'\d+\.\d+\.\d+', tag), f'latest release tag {tag!r} is not a plain X.Y.Z version'; print(tag)"); \
+	status=$$?; \
+	if [ $$status -ne 0 ]; then \
+		echo "Error: could not determine the latest upstream release" >&2; \
+		exit 1; \
+	fi; \
 	echo "Current: $(OPENBAO_VERSION)"; \
 	echo "Latest:  $$latest"; \
 	if [ "$$latest" = "$(OPENBAO_VERSION)" ]; then \

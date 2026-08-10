@@ -34,14 +34,31 @@ def get_platform_tag() -> str:
 
 
 class CustomBuildPy(build_py):
-    """Refuse to build a distributable wheel without a vendored binary."""
+    """Refuse to build a distributable wheel missing any vendored file.
+
+    A wheel that ships `bao` but silently drops `NOTICE` would still pass
+    `bao version`, yet redistributing the binary under MPL-2.0 obliges us to
+    carry that notice. Check each required file by name instead of just
+    confirming the directory is non-empty.
+    """
 
     def run(self):
-        no_binary = not os.path.isdir(BIN_DIR) or not os.listdir(BIN_DIR)
-        if not self.editable_mode and no_binary:
-            raise RuntimeError(
-                f"No binary in {BIN_DIR}. Run 'make download-binary' first."
+        if not self.editable_mode:
+            system, _machine = constants.normalize(
+                os.environ.get("TARGET_SYSTEM", constants.SYSTEM),
+                os.environ.get("TARGET_MACHINE", constants.MACHINE),
             )
+            required = (constants.get_binary_name(system), "LICENSE", "NOTICE")
+            missing = [
+                name
+                for name in required
+                if not os.path.isfile(os.path.join(BIN_DIR, name))
+            ]
+            if missing:
+                raise RuntimeError(
+                    f"Missing {', '.join(missing)} in {BIN_DIR}. "
+                    "Run 'make download-binary' first."
+                )
         build_py.run(self)
 
 
