@@ -1,4 +1,5 @@
 import pytest
+from setuptools import Distribution
 
 
 def test_platform_tag_follows_target_env(monkeypatch):
@@ -63,3 +64,39 @@ def test_build_py_refuses_to_build_without_a_binary(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(RuntimeError, match="download-binary"):
         Stub().run()
+
+
+def test_bdist_wheel_marks_the_wheel_as_platform_specific():
+    """A wheel built without this is pure by default and installs on any platform.
+
+    pip would then happily place it on a target the vendored binary does not
+    match, instead of falling back to a source build or refusing the install.
+    """
+    import setup as setup_module
+
+    dist = Distribution({"cmdclass": {"bdist_wheel": setup_module.PlatformBdistWheel}})
+    cmd = setup_module.PlatformBdistWheel(dist)
+    cmd.finalize_options()
+
+    assert cmd.root_is_pure is False
+
+
+def test_bdist_wheel_get_tag_targets_the_requested_platform(monkeypatch):
+    """The filename tag must name the target platform, not the host or "any".
+
+    Asserting the full three-tuple catches a broken python/abi tag too, not
+    just a broken platform tag.
+    """
+    import setup as setup_module
+
+    monkeypatch.setenv("TARGET_SYSTEM", "linux")
+    monkeypatch.setenv("TARGET_MACHINE", "x86_64")
+
+    dist = Distribution({"cmdclass": {"bdist_wheel": setup_module.PlatformBdistWheel}})
+    cmd = setup_module.PlatformBdistWheel(dist)
+    cmd.finalize_options()
+
+    tag = cmd.get_tag()
+
+    assert tag == ("py3", "none", "manylinux_2_17_x86_64.manylinux2014_x86_64")
+    assert tag[2] != "any"
