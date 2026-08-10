@@ -67,52 +67,51 @@ def signing_setup(tmp_path):
     """Create a throwaway key, a signed file, and an exported public key."""
     import subprocess
 
-    home = tmp_path / "gpghome"
-    home.mkdir(mode=0o700)
-    subprocess.run(
-        [
-            "gpg",
-            "--homedir",
-            str(home),
-            "--batch",
-            "--yes",
-            "--passphrase",
-            "",
-            "--quick-generate-key",
-            "Test Signer",
-            "default",
-            "default",
-            "never",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    data = tmp_path / "checksums.txt"
-    data.write_text(CHECKSUMS)
-    signature = tmp_path / "checksums.txt.gpgsig"
-    subprocess.run(
-        [
-            "gpg",
-            "--homedir",
-            str(home),
-            "--batch",
-            "--yes",
-            "--detach-sign",
-            "--output",
-            str(signature),
-            str(data),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    public_key = tmp_path / "pub.asc"
-    exported = subprocess.run(
-        ["gpg", "--homedir", str(home), "--armor", "--export"],
-        check=True,
-        capture_output=True,
-    ).stdout
-    public_key.write_bytes(exported)
-    return public_key, data, signature
+    with verify.ephemeral_gnupg_home() as home:
+        subprocess.run(
+            [
+                "gpg",
+                "--homedir",
+                home,
+                "--batch",
+                "--yes",
+                "--passphrase",
+                "",
+                "--quick-generate-key",
+                "Test Signer",
+                "default",
+                "default",
+                "never",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        data = tmp_path / "checksums.txt"
+        data.write_text(CHECKSUMS)
+        signature = tmp_path / "checksums.txt.gpgsig"
+        subprocess.run(
+            [
+                "gpg",
+                "--homedir",
+                home,
+                "--batch",
+                "--yes",
+                "--detach-sign",
+                "--output",
+                str(signature),
+                str(data),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        public_key = tmp_path / "pub.asc"
+        exported = subprocess.run(
+            ["gpg", "--homedir", home, "--armor", "--export"],
+            check=True,
+            capture_output=True,
+        ).stdout
+        public_key.write_bytes(exported)
+        yield public_key, data, signature
 
 
 @requires_gpg
