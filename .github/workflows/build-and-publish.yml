@@ -10,6 +10,9 @@ on:
         description: 'Version to build and publish (e.g. 2.6.1 or 2.6.1.post1)'
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Test
@@ -41,15 +44,19 @@ jobs:
         run: pip install uv
       - name: Parse version
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_VERSION: ${{ github.event.inputs.version }}
         run: |
-          if [[ "${{ github.event_name }}" == "push" ]]; then
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
             TAG_VERSION="${GITHUB_REF#refs/tags/v}"
           else
-            TAG_VERSION="${{ github.event.inputs.version }}"
+            TAG_VERSION="$DISPATCH_VERSION"
           fi
           UPSTREAM_VERSION=$(echo "$TAG_VERSION" | sed 's/\.post[0-9]*//')
-          echo "package_version=${TAG_VERSION}" >> $GITHUB_OUTPUT
-          echo "upstream_version=${UPSTREAM_VERSION}" >> $GITHUB_OUTPUT
+          echo "package_version=${TAG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "upstream_version=${UPSTREAM_VERSION}" >> "$GITHUB_OUTPUT"
           echo "Package: ${TAG_VERSION}, upstream: ${UPSTREAM_VERSION}"
       - name: Build all platform wheels
         env:

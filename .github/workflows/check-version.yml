@@ -20,59 +20,76 @@ jobs:
       - name: Current version from the latest tag
         id: current
         run: |
-          TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
-          VERSION=$(echo "${TAG#v}" | sed 's/\.post[0-9]*//')
-          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          EXISTING_TAGS=$(git tag --list 'v*')
+          if [ -z "$EXISTING_TAGS" ]; then
+            VERSION="0.0.0"
+          else
+            TAG=$(git describe --tags --abbrev=0)
+            VERSION=$(echo "${TAG#v}" | sed 's/\.post[0-9]*//')
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Current upstream version: ${VERSION}"
 
       - name: Latest stable upstream release
         id: latest
         run: |
+          set -euo pipefail
           # /releases/latest excludes prereleases; upstream's -betaYYYYMMDD tags
           # are not valid PEP 440 versions and must never be published.
           LATEST=$(curl -sf https://api.github.com/repos/openbao/openbao/releases/latest | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'].lstrip('v'))")
-          echo "version=${LATEST}" >> $GITHUB_OUTPUT
+          if ! [[ "$LATEST" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: latest release tag '${LATEST}' is not a plain X.Y.Z version" >&2
+            exit 1
+          fi
+          echo "version=${LATEST}" >> "$GITHUB_OUTPUT"
           echo "Latest upstream: ${LATEST}"
 
       - name: Compare
         id: compare
+        env:
+          CURRENT_VERSION: ${{ steps.current.outputs.version }}
+          LATEST_VERSION: ${{ steps.latest.outputs.version }}
         run: |
-          CURRENT="${{ steps.current.outputs.version }}"
-          LATEST="${{ steps.latest.outputs.version }}"
+          set -euo pipefail
           IS_NEWER=$(python3 -c "
-          import re, sys
+          import os
           def parse(v):
-              m = re.match(r'^(\d+)\.(\d+)\.(\d+)$', v)
-              if not m:
-                  sys.exit('unsupported version: ' + v)
-              return tuple(int(p) for p in m.groups())
-          print('true' if parse('$LATEST') > parse('$CURRENT') else 'false')
+              return tuple(int(p) for p in v.split('.'))
+          current = parse(os.environ['CURRENT_VERSION'])
+          latest = parse(os.environ['LATEST_VERSION'])
+          print('true' if latest > current else 'false')
           ")
           MIN_OK=$(python3 -c "
-          print('true' if tuple(int(p) for p in '$LATEST'.split('.')) >= (2, 6, 0) else 'false')
+          import os
+          latest = tuple(int(p) for p in os.environ['LATEST_VERSION'].split('.'))
+          print('true' if latest >= (2, 6, 0) else 'false')
           ")
           if [ "$MIN_OK" != "true" ]; then
-            echo "has_new_version=false" >> $GITHUB_OUTPUT
-            echo "::warning::Upstream ${LATEST} predates the 2.6.0 archive layout; skipping."
+            echo "has_new_version=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Upstream ${LATEST_VERSION} predates the 2.6.0 archive layout; skipping."
           elif [ "$IS_NEWER" = "true" ]; then
-            if git rev-parse "v${LATEST}" >/dev/null 2>&1; then
-              echo "has_new_version=false" >> $GITHUB_OUTPUT
-              echo "Tag v${LATEST} already exists, skipping."
+            if git rev-parse "v${LATEST_VERSION}" >/dev/null 2>&1; then
+              echo "has_new_version=false" >> "$GITHUB_OUTPUT"
+              echo "Tag v${LATEST_VERSION} already exists, skipping."
             else
-              echo "has_new_version=true" >> $GITHUB_OUTPUT
-              echo "New version: ${LATEST} > ${CURRENT}"
+              echo "has_new_version=true" >> "$GITHUB_OUTPUT"
+              echo "New version: ${LATEST_VERSION} > ${CURRENT_VERSION}"
             fi
           else
-            echo "has_new_version=false" >> $GITHUB_OUTPUT
+            echo "has_new_version=false" >> "$GITHUB_OUTPUT"
             echo "Up to date."
           fi
 
       - name: Create and push tag
         if: steps.compare.outputs.has_new_version == 'true'
+        env:
+          LATEST_VERSION: ${{ steps.latest.outputs.version }}
+          GH_PAT: ${{ secrets.GH_PAT }}
         run: |
-          VERSION="${{ steps.latest.outputs.version }}"
+          set -euo pipefail
           git config user.name "GitHub Actions Bot"
           git config user.email "actions@github.com"
-          git tag -a "v${VERSION}" -m "OpenBao ${VERSION}"
-          git push "https://${{ secrets.GH_PAT }}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/v${VERSION}"
-          echo "::notice::Created tag v${VERSION}"
+          git tag -a "v${LATEST_VERSION}" -m "OpenBao ${LATEST_VERSION}"
+          git push "https://${GH_PAT}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/v${LATEST_VERSION}"
+          echo "::notice::Created tag v${LATEST_VERSION}"
