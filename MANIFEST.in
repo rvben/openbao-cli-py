@@ -1,0 +1,7 @@
+include README.md
+include LICENSE
+recursive-include keys *.asc
+recursive-include build_support *.py
+include download_binaries.py
+include update_version.py
+prune openbao_cli/bin

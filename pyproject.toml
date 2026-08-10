@@ -51,6 +51,7 @@ version = {attr = "openbao_cli.version.__version__"}
 dev = [
     "pytest>=8.0.0",
     "ruff>=0.8.0",
+    "setuptools>=77.0.0",
 ]
 
 [tool.ruff]
