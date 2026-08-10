@@ -78,10 +78,15 @@ lint:
 test:
 	uv run pytest tests/ -v
 
-publish-test:
+# Last gate before an irreversible PyPI upload: dist/ must hold exactly the
+# six expected wheels for PACKAGE_VERSION, nothing missing and nothing extra.
+check-dist:
+	python3 check_dist.py $(PACKAGE_VERSION)
+
+publish-test: check-dist
 	uv run --with twine --no-project -- twine upload --repository testpypi dist/*
 
-publish-prod:
+publish-prod: check-dist
 	uv run --with twine --no-project -- twine upload --repository pypi dist/*
 
 # Install the built wheel into a throwaway venv and check bao runs.
@@ -108,4 +113,4 @@ verify-e2e:
 	@kill $$(cat /tmp/bao-dev.pid) && rm -f /tmp/bao-dev.pid
 	@echo "End-to-end verification passed."
 
-.PHONY: version check-upstream update-version clean download-binary wheel wheels sdist fmt lint test publish-test publish-prod verify verify-e2e
+.PHONY: version check-upstream update-version clean download-binary wheel wheels sdist fmt lint test check-dist publish-test publish-prod verify verify-e2e
