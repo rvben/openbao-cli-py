@@ -1,0 +1,78 @@
+name: Check for New Upstream Release
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Current version from the latest tag
+        id: current
+        run: |
+          TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+          VERSION=$(echo "${TAG#v}" | sed 's/\.post[0-9]*//')
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          echo "Current upstream version: ${VERSION}"
+
+      - name: Latest stable upstream release
+        id: latest
+        run: |
+          # /releases/latest excludes prereleases; upstream's -betaYYYYMMDD tags
+          # are not valid PEP 440 versions and must never be published.
+          LATEST=$(curl -sf https://api.github.com/repos/openbao/openbao/releases/latest | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'].lstrip('v'))")
+          echo "version=${LATEST}" >> $GITHUB_OUTPUT
+          echo "Latest upstream: ${LATEST}"
+
+      - name: Compare
+        id: compare
+        run: |
+          CURRENT="${{ steps.current.outputs.version }}"
+          LATEST="${{ steps.latest.outputs.version }}"
+          IS_NEWER=$(python3 -c "
+          import re, sys
+          def parse(v):
+              m = re.match(r'^(\d+)\.(\d+)\.(\d+)$', v)
+              if not m:
+                  sys.exit('unsupported version: ' + v)
+              return tuple(int(p) for p in m.groups())
+          print('true' if parse('$LATEST') > parse('$CURRENT') else 'false')
+          ")
+          MIN_OK=$(python3 -c "
+          print('true' if tuple(int(p) for p in '$LATEST'.split('.')) >= (2, 6, 0) else 'false')
+          ")
+          if [ "$MIN_OK" != "true" ]; then
+            echo "has_new_version=false" >> $GITHUB_OUTPUT
+            echo "::warning::Upstream ${LATEST} predates the 2.6.0 archive layout; skipping."
+          elif [ "$IS_NEWER" = "true" ]; then
+            if git rev-parse "v${LATEST}" >/dev/null 2>&1; then
+              echo "has_new_version=false" >> $GITHUB_OUTPUT
+              echo "Tag v${LATEST} already exists, skipping."
+            else
+              echo "has_new_version=true" >> $GITHUB_OUTPUT
+              echo "New version: ${LATEST} > ${CURRENT}"
+            fi
+          else
+            echo "has_new_version=false" >> $GITHUB_OUTPUT
+            echo "Up to date."
+          fi
+
+      - name: Create and push tag
+        if: steps.compare.outputs.has_new_version == 'true'
+        run: |
+          VERSION="${{ steps.latest.outputs.version }}"
+          git config user.name "GitHub Actions Bot"
+          git config user.email "actions@github.com"
+          git tag -a "v${VERSION}" -m "OpenBao ${VERSION}"
+          git push "https://${{ secrets.GH_PAT }}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/v${VERSION}"
+          echo "::notice::Created tag v${VERSION}"
