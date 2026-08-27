@@ -14,75 +14,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      has_new_version: ${{ steps.compare.outputs.has_new_version }}
-      version: ${{ steps.latest.outputs.version }}
+      has_new_version: ${{ steps.check.outputs.has_new_version }}
+      version: ${{ steps.check.outputs.version }}
     steps:
-      # The already-released version comes from PyPI, not from a git tag.
-      # PyPI is the thing this package is trying to keep in sync with, so it is
-      # the only source of truth that cannot drift. A tag-based check would
-      # record "done" the moment a tag existed, so a release that tagged but
-      # failed to publish would be skipped forever; reading PyPI means such a
-      # release is simply retried on the next run.
-      - name: Version currently on PyPI
-        id: current
-        run: |
-          set -euo pipefail
-          BODY=$(curl -sf https://pypi.org/pypi/openbao-cli/json || true)
-          if [ -z "$BODY" ]; then
-            VERSION="0.0.0"
-          else
-            VERSION=$(printf '%s' "$BODY" | python3 -c "import sys,json; print(json.load(sys.stdin)['info']['version'])")
-            VERSION="${VERSION%%.post*}"
-          fi
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Error: could not read a plain X.Y.Z version from PyPI, got '${VERSION}'" >&2
-            exit 1
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Published on PyPI: ${VERSION}"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
 
-      - name: Latest stable upstream release
-        id: latest
-        run: |
-          set -euo pipefail
-          # /releases/latest excludes prereleases; upstream's -betaYYYYMMDD tags
-          # are not valid PEP 440 versions and must never be published.
-          LATEST=$(curl -sf https://api.github.com/repos/openbao/openbao/releases/latest | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'].lstrip('v'))")
-          if ! [[ "$LATEST" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Error: latest release tag '${LATEST}' is not a plain X.Y.Z version" >&2
-            exit 1
-          fi
-          echo "version=${LATEST}" >> "$GITHUB_OUTPUT"
-          echo "Latest upstream: ${LATEST}"
-
-      - name: Compare
-        id: compare
+      # Which version is owed, why PyPI is the source of truth for that, and how
+      # a lookup that fails is kept distinct from one that comes back empty all
+      # live in check_release.py, under test. The token is what keeps the
+      # GitHub API call off the anonymous per-IP rate limit that hosted runners
+      # share and routinely exhaust.
+      - name: Compare published version against upstream
+        id: check
         env:
-          CURRENT_VERSION: ${{ steps.current.outputs.version }}
-          LATEST_VERSION: ${{ steps.latest.outputs.version }}
-        run: |
-          set -euo pipefail
-          IS_NEWER=$(python3 -c "
-          import os
-          def parse(v):
-              return tuple(int(p) for p in v.split('.'))
-          print('true' if parse(os.environ['LATEST_VERSION']) > parse(os.environ['CURRENT_VERSION']) else 'false')
-          ")
-          MIN_OK=$(python3 -c "
-          import os
-          latest = tuple(int(p) for p in os.environ['LATEST_VERSION'].split('.'))
-          print('true' if latest >= (2, 6, 0) else 'false')
-          ")
-          if [ "$MIN_OK" != "true" ]; then
-            echo "has_new_version=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Upstream ${LATEST_VERSION} predates the 2.6.0 archive layout; skipping."
-          elif [ "$IS_NEWER" = "true" ]; then
-            echo "has_new_version=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Releasing ${LATEST_VERSION} (PyPI has ${CURRENT_VERSION})"
-          else
-            echo "has_new_version=false" >> "$GITHUB_OUTPUT"
-            echo "Up to date at ${CURRENT_VERSION}."
-          fi
+          GITHUB_TOKEN: ${{ github.token }}
+        run: make check-release
 
   # Calling the release workflow instead of pushing a tag to trigger it is what
   # lets this run on the default GITHUB_TOKEN: a token-made push deliberately

@@ -14,24 +14,11 @@ version:
 	@echo "Package version:  $(PACKAGE_VERSION)"
 	@echo "OpenBao version:  $(OPENBAO_VERSION)"
 
-# Report the latest stable upstream release. /releases/latest excludes the
-# -betaYYYYMMDD prereleases, which are not valid PEP 440 versions; the assert
-# below is the second line of defense in case that filtering ever slips.
-check-upstream:
-	@latest=$$(python3 -c "import json,re,urllib.request; data = json.load(urllib.request.urlopen('https://api.github.com/repos/openbao/openbao/releases/latest', timeout=10)); tag = data['tag_name'].lstrip('v'); assert re.fullmatch(r'\d+\.\d+\.\d+', tag), f'latest release tag {tag!r} is not a plain X.Y.Z version'; print(tag)"); \
-	status=$$?; \
-	if [ $$status -ne 0 ]; then \
-		echo "Error: could not determine the latest upstream release" >&2; \
-		exit 1; \
-	fi; \
-	echo "Current: $(OPENBAO_VERSION)"; \
-	echo "Latest:  $$latest"; \
-	if [ "$$latest" = "$(OPENBAO_VERSION)" ]; then \
-		echo "Up to date."; \
-	else \
-		echo "New version available: $$latest"; \
-		if [ -n "$${GITHUB_OUTPUT:-}" ]; then echo "new_version=$$latest" >> $$GITHUB_OUTPUT; fi; \
-	fi
+# Compare the version published to PyPI against the latest stable upstream
+# release and report whether one is still owed. Set GITHUB_TOKEN to lift the
+# anonymous GitHub API rate limit.
+check-release:
+	@python3 check_release.py
 
 update-version:
 	@python3 update_version.py $(PACKAGE_VERSION)
@@ -113,4 +100,4 @@ verify-e2e:
 	@kill $$(cat /tmp/bao-dev.pid) && rm -f /tmp/bao-dev.pid
 	@echo "End-to-end verification passed."
 
-.PHONY: version check-upstream update-version clean download-binary wheel wheels sdist fmt lint test check-dist publish-test publish-prod verify verify-e2e
+.PHONY: version check-release update-version clean download-binary wheel wheels sdist fmt lint test check-dist publish-test publish-prod verify verify-e2e
