@@ -65,6 +65,20 @@ lint:
 test:
 	uv run pytest tests/ -v
 
+# Routine dependency drift, applied in place. Capped at minor because a major
+# is a breaking change that needs its release notes read first, and --min-age
+# refuses anything published in the last week, which is the window a
+# compromised release is most likely to be withdrawn in.
+update-deps:
+	upd --apply --max-bump minor --min-age 7d --lang python,actions
+
+# Majors are precisely what update-deps will never report: it exits 0 saying
+# nothing is outdated while counting them as capped. That silence is how a
+# deprecated action runtime goes unnoticed until it breaks a release. This
+# reports everything and exits 1 when anything is behind.
+check-deps:
+	upd --dry-run --lang python,actions
+
 # Last gate before an irreversible PyPI upload: dist/ must hold exactly the
 # six expected wheels for PACKAGE_VERSION, nothing missing and nothing extra.
 check-dist:
@@ -100,4 +114,4 @@ verify-e2e:
 	@kill $$(cat /tmp/bao-dev.pid) && rm -f /tmp/bao-dev.pid
 	@echo "End-to-end verification passed."
 
-.PHONY: version check-release update-version clean download-binary wheel wheels sdist fmt lint test check-dist publish-test publish-prod verify verify-e2e
+.PHONY: version check-release update-version clean download-binary wheel wheels sdist fmt lint test update-deps check-deps check-dist publish-test publish-prod verify verify-e2e
