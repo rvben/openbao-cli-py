@@ -65,19 +65,25 @@ lint:
 test:
 	uv run pytest tests/ -v
 
+# upd resolves each action SHA pin through the GitHub API, which allows 60
+# requests an hour per IP anonymously and then refuses the rest, failing the run
+# with one error per pin. A token raises that to 5000. gh's token covers a local
+# run, GITHUB_TOKEN a pipeline one, and an empty value degrades to anonymous.
+UPD_TOKEN = GITHUB_TOKEN=$${GITHUB_TOKEN:-$$(gh auth token 2>/dev/null)}
+
 # Routine dependency drift, applied in place. Capped at minor because a major
-# is a breaking change that needs its release notes read first, and --min-age
-# refuses anything published in the last week, which is the window a
-# compromised release is most likely to be withdrawn in.
+# is a breaking change that needs its release notes read first. The release
+# cooldown lives in .updrc.toml rather than in a flag here: --min-age overrides
+# the config, so a flag would silently win once the two disagreed.
 update-deps:
-	upd --apply --max-bump minor --min-age 7d --lang python,actions
+	@$(UPD_TOKEN) upd --apply --max-bump minor --lang python,actions
 
 # Majors are precisely what update-deps will never report: it exits 0 saying
 # nothing is outdated while counting them as capped. That silence is how a
 # deprecated action runtime goes unnoticed until it breaks a release. This
 # reports everything and exits 1 when anything is behind.
 check-deps:
-	upd --dry-run --lang python,actions
+	@$(UPD_TOKEN) upd --dry-run --lang python,actions
 
 # Last gate before an irreversible PyPI upload: dist/ must hold exactly the
 # six expected wheels for PACKAGE_VERSION, nothing missing and nothing extra.

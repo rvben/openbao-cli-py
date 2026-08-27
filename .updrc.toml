@@ -1,0 +1,14 @@
+# Refuse any version published in the last week, whatever invokes upd. A
+# compromised release is most likely to be found and withdrawn inside that
+# window, and this repo publishes to PyPI, so a dependency picked up here can
+# reach anyone who installs it. Living in config rather than in a make target
+# flag is deliberate: a bare `upd --apply` gets the same protection.
+[cooldown]
+default = "7d"
+
+# build-and-publish.yml pins every action to a commit SHA with its version in a
+# trailing comment, because none of its jobs run until a v* tag exists and a
+# floating tag would first take effect during a release. Leaving this on is what
+# keeps those pins from going stale: upd verifies each SHA against its tag and
+# moves both forward together.
+update_action_shas = true
