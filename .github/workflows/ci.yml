@@ -1,0 +1,67 @@
+name: CI
+
+# Without this, lint and tests run only inside build-and-publish.yml, which
+# nothing triggers until a v* tag exists. A commit that breaks them stays green
+# on main and surfaces as a failed release, after the tag has been pushed and
+# when unwinding it costs the most. Running the same make targets on the push
+# that caused the breakage moves that discovery to where the fix is cheap.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest commit on a ref is worth a verdict; superseded runs are
+# cancelled rather than left to finish against code nobody will ship.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install uv
+        run: pip install uv
+      - name: Lint
+        run: make lint
+
+  test:
+    name: Test on Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      # A failure on one version is worth knowing about on the others too,
+      # since it separates "broken everywhere" from "broken on this version".
+      fail-fast: false
+      matrix:
+        # Every version pyproject.toml claims support for in requires-python
+        # and its classifiers. A claim nothing exercises is untested by
+        # definition, and build-and-publish.yml only ever runs 3.13.
+        python-version: ['3.10', '3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install uv
+        run: pip install uv
+      # make test shells out to `uv run`, which picks its own interpreter from
+      # whatever satisfies requires-python. Left to that, every leg of the
+      # matrix could quietly resolve to the same version and still report four
+      # green runs. UV_PYTHON pins each leg to the version it claims to be,
+      # and pytest's header line in the log says which one actually ran.
+      - name: Test
+        env:
+          UV_PYTHON: ${{ matrix.python-version }}
+        run: make test
