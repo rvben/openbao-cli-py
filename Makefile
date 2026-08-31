@@ -20,6 +20,12 @@ version:
 check-release:
 	@python3 check_release.py
 
+# Work out which version a release run is building. Reads the version input a
+# dispatch or a workflow_call supplies, otherwise the tag in GITHUB_REF.
+# Usage: INPUT_VERSION=2.6.3 make resolve-version
+resolve-version:
+	@python3 resolve_version.py
+
 update-version:
 	@python3 update_version.py $(PACKAGE_VERSION)
 
@@ -120,4 +126,4 @@ verify-e2e:
 	@kill $$(cat /tmp/bao-dev.pid) && rm -f /tmp/bao-dev.pid
 	@echo "End-to-end verification passed."
 
-.PHONY: version check-release update-version clean download-binary wheel wheels sdist fmt lint test update-deps check-deps check-dist publish-test publish-prod verify verify-e2e
+.PHONY: version check-release resolve-version update-version clean download-binary wheel wheels sdist fmt lint test update-deps check-deps check-dist publish-test publish-prod verify verify-e2e

@@ -61,30 +61,18 @@ jobs:
           python-version: '3.13'
       - name: Install uv
         run: pip install uv
-      # Keyed off inputs.version rather than github.event_name: under
-      # workflow_call the event name is the CALLER's event (schedule), so a
-      # push-vs-dispatch test would silently take the wrong branch. The inputs
-      # context is populated for both workflow_dispatch and workflow_call, and
-      # is empty for a tag push.
-      - name: Parse version
+      # Which version this run builds, and why an input outranks GITHUB_REF,
+      # live in resolve_version.py under test. Passing inputs.version through
+      # the environment rather than testing github.event_name is deliberate:
+      # under workflow_call the event name is the CALLER's event, so a
+      # push-vs-dispatch test would silently take the wrong branch. The step
+      # keeps its id, since the vendored binaries, the wheel names and the
+      # publish gate are all driven by the two outputs it records.
+      - name: Resolve version
         id: version
         env:
           INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          if [ -n "$INPUT_VERSION" ]; then
-            TAG_VERSION="$INPUT_VERSION"
-          else
-            TAG_VERSION="${GITHUB_REF#refs/tags/v}"
-          fi
-          if ! [[ "$TAG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.post[0-9]+)?$ ]]; then
-            echo "Error: '${TAG_VERSION}' is not a valid release version" >&2
-            exit 1
-          fi
-          UPSTREAM_VERSION="${TAG_VERSION%%.post*}"
-          echo "package_version=${TAG_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "upstream_version=${UPSTREAM_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Package: ${TAG_VERSION}, upstream: ${UPSTREAM_VERSION}"
+        run: make resolve-version
       - name: Build all platform wheels
         env:
           OPENBAO_VERSION: ${{ steps.version.outputs.upstream_version }}

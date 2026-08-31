@@ -65,3 +65,80 @@ jobs:
         env:
           UV_PYTHON: ${{ matrix.python-version }}
         run: make test
+
+  # build-and-publish.yml decides which version it is building with this step,
+  # in a workflow whose first job does not start until a v* tag exists. Unit
+  # tests cover the decision itself; what only a runner can show is that the
+  # step writes outputs a later step reads back. Both carriers of the version
+  # are driven here, on every push, so that round trip is never exercised for
+  # the first time during a release.
+  release-version:
+    name: Resolve the release version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      # What a workflow_call release sees: the version in an input, while
+      # GITHUB_REF belongs to the caller and names no tag. This job already
+      # runs on a branch or pull-request ref, so that is the real condition
+      # rather than a staged one, and the input still has to win.
+      - name: Resolve from an input
+        id: from_input
+        env:
+          INPUT_VERSION: 2.6.1.post1
+        run: make resolve-version
+
+      # What a tag push sees: no input, and the version in the ref. GITHUB_REF
+      # is assigned on the command rather than in an env block so that the
+      # check does not rest on whether an env block can displace a value the
+      # runner sets for itself. A step that quietly kept reading the branch ref
+      # would fail, but a step that quietly kept reading it while still being
+      # handed an input would pass while testing nothing.
+      - name: Resolve from a tag
+        id: from_tag
+        env:
+          INPUT_VERSION: ''
+        run: GITHUB_REF=refs/tags/v2.6.2 make resolve-version
+
+      - name: Check both outputs read back as the release jobs read them
+        env:
+          INPUT_PACKAGE: ${{ steps.from_input.outputs.package_version }}
+          INPUT_UPSTREAM: ${{ steps.from_input.outputs.upstream_version }}
+          TAG_PACKAGE: ${{ steps.from_tag.outputs.package_version }}
+          TAG_UPSTREAM: ${{ steps.from_tag.outputs.upstream_version }}
+        run: |
+          set -uo pipefail
+          failed=0
+          check() {
+            if [ "$2" = "$3" ]; then
+              echo "ok: $1 is '$2'"
+            else
+              echo "FAIL: $1 is '$2', expected '$3'" >&2
+              failed=1
+            fi
+          }
+          # A .postN version is used on purpose: it is the one case where the
+          # two outputs differ, so swapping them stops being invisible.
+          check "package_version from the input" "$INPUT_PACKAGE" "2.6.1.post1"
+          check "upstream_version from the input" "$INPUT_UPSTREAM" "2.6.1"
+          check "package_version from the tag" "$TAG_PACKAGE" "2.6.2"
+          check "upstream_version from the tag" "$TAG_UPSTREAM" "2.6.2"
+          exit "$failed"
+
+      # The negative control. Every check above passes just as well against a
+      # step that always succeeds and writes nothing, so one case that must be
+      # refused is what makes the others evidence.
+      - name: Check a version that cannot be released is refused
+        env:
+          INPUT_VERSION: 2.6.0-beta20250101
+        run: |
+          set -uo pipefail
+          if make resolve-version; then
+            echo "FAIL: an upstream prerelease was accepted for release" >&2
+            exit 1
+          fi
+          echo "ok: refused"
