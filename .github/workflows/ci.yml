@@ -93,11 +93,10 @@ jobs:
         run: make resolve-version
 
       # What a tag push sees: no input, and the version in the ref. GITHUB_REF
-      # is assigned on the command rather than in an env block so that the
-      # check does not rest on whether an env block can displace a value the
-      # runner sets for itself. A step that quietly kept reading the branch ref
-      # would fail, but a step that quietly kept reading it while still being
-      # handed an input would pass while testing nothing.
+      # is assigned on the command because a step env block cannot replace it:
+      # the runner keeps its own GITHUB_* values, and an entry naming one is
+      # accepted and then ignored, which would leave this reading the branch
+      # ref it is meant to stand in for.
       - name: Resolve from a tag
         id: from_tag
         env:
