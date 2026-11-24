@@ -57,3 +57,6 @@ dev = [
 [tool.ruff]
 line-length = 88
 target-version = "py310"
+
+[tool.uv]
+exclude-newer = "7 days"

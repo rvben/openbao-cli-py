@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Fail instead of silently re-resolving when uv.lock is out of date.
+  UV_LOCKED: "1"
+
 # Only the newest commit on a ref is worth a verdict; superseded runs are
 # cancelled rather than left to finish against code nobody will ship.
 concurrency:
