@@ -127,3 +127,7 @@ verify-e2e:
 	@echo "End-to-end verification passed."
 
 .PHONY: version check-release resolve-version update-version clean download-binary wheel wheels sdist fmt lint test update-deps check-deps check-dist publish-test publish-prod verify verify-e2e
+
+.PHONY: prepare-dependency-ci
+prepare-dependency-ci:
+	pipx install --force uv==0.12.5
