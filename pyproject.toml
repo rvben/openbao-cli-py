@@ -50,7 +50,7 @@ version = {attr = "openbao_cli.version.__version__"}
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
     "setuptools>=84.2.1",
 ]
 
