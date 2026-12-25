@@ -64,6 +64,10 @@ fmt:
 	uv run ruff format .
 	uv run ruff check --fix .
 
+# Install the exact uv the CI jobs run make lint and make test with.
+ci-tools:
+	pip install uv==0.14.0
+
 lint:
 	uv run ruff check .
 	uv run ruff format --check .
@@ -126,7 +130,7 @@ verify-e2e:
 	@kill $$(cat /tmp/bao-dev.pid) && rm -f /tmp/bao-dev.pid
 	@echo "End-to-end verification passed."
 
-.PHONY: version check-release resolve-version update-version clean download-binary wheel wheels sdist fmt lint test update-deps check-deps check-dist publish-test publish-prod verify verify-e2e
+.PHONY: ci-tools version check-release resolve-version update-version clean download-binary wheel wheels sdist fmt lint test update-deps check-deps check-dist publish-test publish-prod verify verify-e2e
 
 .PHONY: prepare-dependency-ci
 prepare-dependency-ci:

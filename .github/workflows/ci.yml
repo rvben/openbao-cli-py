@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Install uv
-        run: pip install uv
+        run: make ci-tools
       - name: Lint
         run: make lint
 
@@ -59,7 +59,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install uv
-        run: pip install uv
+        run: make ci-tools
       # make test shells out to `uv run`, which picks its own interpreter from
       # whatever satisfies requires-python. Left to that, every leg of the
       # matrix could quietly resolve to the same version and still report four
